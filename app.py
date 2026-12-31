@@ -5,7 +5,7 @@ from pathlib import Path
 import streamlit as st
 
 from equitylens.data import provider, statements
-from equitylens.data.directory import STARTERS, search_label
+from equitylens.data.directory import CATALOG, PROVENANCE, STARTERS, search_label, lookup, preferred
 from equitylens.ui import dashboard as ui
 from equitylens.ui import ownership, technicals, news, valuation, health, reports
 from equitylens.data import news as news_data
@@ -51,66 +51,78 @@ def select_result(symbol):
     st.session_state.company = symbol
 
 
+def resolve_selection():
+    # Streamlit commits typed text separately from a click on a menu option.
+    query = st.session_state.company
+    if query:
+        exact, _ = lookup(query)
+        symbol = preferred(exact)
+        if symbol:
+            select_result(symbol)
+
+
 def directory(demo):
+    # Render the search before any provider I/O, even during an outage.
     names = STARTERS.copy()
-    issues = []
     if not demo:
-        with st.spinner("Loading NSE and BSE suggestions…"):
-            for code in ("NSI", "BSE"):
-                listings, issue = provider.featured(code)
-                names.update(listings)
-                if issue:
-                    issues.append(issue)
-    names.update(st.session_state.setdefault("discovered", {}))
-    return names, issues
+        names.update(st.session_state.setdefault("discovered", {}))
+    return names
 
 
 def select_company(demo, names):
-    # Keep the last resolved listing independent of the editable search field.
     active = st.session_state.setdefault("active_symbol", "TCS.NS")
     with st.container(key="topbar", horizontal=True, vertical_alignment="center"):
-        selected = st.selectbox(
-            "Find an Indian company or symbol",
-            list(names), format_func=lambda code: search_label(code, names), key="company",
+        query = st.selectbox(
+            "Find an Indian company or symbol", list(names),
+            format_func=lambda code: search_label(code, names), key="company",
             label_visibility="collapsed", icon=":material/search:",
-            placeholder="Search by company, .NS or .BO ticker", index=None,
-            filter_mode="contains",
-            accept_new_options=not demo,
+            placeholder="Company, ticker or BSE code", index=None,
+            filter_mode="contains", accept_new_options=True, on_change=resolve_selection,
         )
-        if not selected:
-            selected = active
         status = "Offline demo" if demo else "NSE & BSE"
-        st.html(f"""
-            <div class="status">
-            <span class="local"><i></i>{status}</span></div>
-        """, width="content")
-        if not demo and st.button("Refresh", icon=":material/refresh:", key="refresh", help="Reload this listing"):
-            if selected in names:
-                statements.invalidate(selected)
-                news_data.feed.clear()
-                news_data.calendar.clear(selected)
-                if st.session_state.section in ("Technical Analysis", "Overview", "Research Reports"):
-                    provider.benchmark.clear()
-                provider.snapshot.clear(selected)
-            else:
-                provider.search.clear(selected)
-    if selected in names:
-        return selected
-    if demo:
+        st.html(f'<div class="status"><span class="local"><i></i>{status}</span></div>', width="content")
+        refresh = not demo and st.button("Refresh", icon=":material/refresh:", key="refresh",
+                                         help="Reload this listing")
+    if not query and active not in names:
+        st.info("This listing is outside the offline directory. Search for a different company.")
         return None
-    with st.spinner("Finding Indian listings…"):
-        hits, issue = provider.search(selected)
-    if issue:
-        st.warning(issue)
-        return None
-    st.session_state.discovered.update(hits)
-    names.update(hits)
-    if selected.upper() in hits:
-        return selected.upper()
-    st.caption("Choose the company and exchange to open its dashboard.")
-    for code in hits:
-        st.button(search_label(code, names), key=f"hit_{code}", on_click=select_result, args=(code,))
-    return None
+    query = (query or active).strip()
+    symbol = query.upper()
+    if symbol not in names:
+        exact, suggested = lookup(query)
+        resolved = preferred(exact)
+        if resolved:
+            symbol = resolved
+        else:
+            hits = exact or suggested
+            issue = ""
+            if not exact and not demo:
+                if refresh:
+                    provider.search.clear(query)
+                with st.spinner("Checking additional Indian listings…"):
+                    found, issue = provider.search(query)
+                for code, name in found.items():
+                    if code not in names:
+                        st.session_state.discovered[code] = name
+                        names[code] = name
+                if symbol in found:
+                    return symbol
+                hits = list(dict.fromkeys([*found, *hits]))[:12]
+            if not hits:
+                st.warning(issue or "No matching listing in the offline directory. Check the name, ticker or exchange.")
+                return None
+            st.caption("Choose a listing and exchange." if exact else "Possible matches · check the ticker and exchange.")
+            for code in hits:
+                st.button(search_label(code, names), key=f"hit_{code}", on_click=select_result, args=(code,))
+            return None
+    if refresh:
+        statements.invalidate(symbol)
+        previous_name = st.session_state.get("active_name", names[symbol]) if symbol == active else names[symbol]
+        news_data.feed.clear(symbol, previous_name)
+        news_data.calendar.clear(symbol)
+        provider.snapshot.clear(symbol)
+        st.session_state.pop("report_buffers", None)
+    return symbol
 
 
 def workspace(section, symbol, name, data, names):
@@ -165,7 +177,10 @@ def workspace(section, symbol, name, data, names):
                 for issue in data.warnings:
                     st.warning(issue)
             else:
-                st.caption("Offline demo · No financial data or network requests")
+                listing = CATALOG.get(symbol)
+                details = [listing.sector, listing.bse_code, listing.isin] if listing else []
+                st.caption(" · ".join(["Directory only", *filter(None, details), PROVENANCE]))
+                st.caption("Offline demo · Listing status can change. Financial data, AI and downloads require a private session.")
             book = annual(data) if info.get("financialCurrency") else None
             kpis = {}
             if book and book.dates:
@@ -198,24 +213,27 @@ def main():
     section = st.session_state.setdefault("section", "Overview")
     sidebar(section)
     demo = st.session_state.demo
-    names, issues = directory(demo)
+    names = directory(demo)
     symbol = select_company(demo, names)
-    if issues:
-        st.caption("Limited suggestions. " + issues[0])
+    if symbol and symbol != st.session_state.active_symbol:
+        st.session_state.active_symbol = symbol
+        st.session_state.pop("report_buffers", None)
     if section in ("Settings", "Methodology"):
         workspace(section, symbol, "", None, names)
         return
     if symbol is None:
         return
-    if symbol != st.session_state.active_symbol:
-        st.session_state.active_symbol = symbol
-        st.session_state.pop("report_buffers", None)
     content = st.empty()
     content.empty()
     data = None
     if not demo:
         with st.spinner(f"Loading {symbol} prices and company profile…"):
             data = provider.snapshot(symbol)
+        if data.symbol != symbol:
+            st.warning("The provider returned another listing. Data withheld.")
+            return
+    info = data.info if data else {}
+    st.session_state.active_name = info.get("longName") or info.get("shortName") or names[symbol]
     with content.container():
         workspace(section, symbol, names[symbol], data, names)
 

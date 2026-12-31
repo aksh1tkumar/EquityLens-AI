@@ -63,12 +63,23 @@ def panel(data, name, compact=False):
         if (question or full) and not clear:
             with st.spinner("Checking evidence and calculating…"):
                 record = collect(data, name)
+
                 def load(symbol):
                     from equitylens.data.provider import snapshot
                     from equitylens.ui.valuation import annual
                     other = snapshot(symbol)
                     return other, annual(other)
-                respond(st.session_state, record, question, cfg if online else Config(), full, loader=load)
+
+                def research(symbol):
+                    from equitylens.data.market import matches
+                    from equitylens.data.provider import snapshot
+                    other = snapshot(symbol)
+                    if other.symbol != symbol or not matches(symbol, other.info):
+                        raise ValueError("Unverified issuer")
+                    return collect(other, other.info.get("longName") or other.info.get("shortName") or symbol)
+
+                respond(st.session_state, record, question, cfg if online else Config(), full,
+                        loader=load, research=research)
         history = conversation(st.session_state, {"symbol": symbol})["history"]
         if history:
             with st.container(height=480 if compact else 640):

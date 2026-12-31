@@ -13,14 +13,14 @@ TOPICS = {
     "Competitor positioning": r"peer|compet|compare|relative",
     "Valuation findings": r"valu|wacc|dcf|intrinsic|p/e|p/b|discount rate|interest rate",
     "Major risks": r"risk|weak|red flag|concern",
-    "Executive summary": r"health|score|strength|overview|summary",
+    "Executive summary": r"health|score|strength|overview|summary|stability|analy[sz]e|tell me about",
     "Institutional ownership": r"ownership|holding|promoter|institution|fpi|dii",
     "Recent developments": r"news|event|announcement|sentiment|development",
     "Stock performance": r"price|stock|return|market|volatil|rsi|technical|volume|macd|trend",
     "Profitability": r"profit|margin|roe|roce|roic|ebit|eps|earnings",
     "Historical growth": r"growth|declin|increasing|falling",
-    "Financial performance": r"revenue|sales|income|financial",
-    "Business overview": r"business|company do|industry|sector",
+    "Financial performance": r"revenue|sales|income|financial|performance|analy[sz]e|tell me about",
+    "Business overview": r"business|company do|industry|sector|tell me about",
 }
 GUIDE = {
     "Cash flow quality": "Check whether slower collections or inventory investment absorbed cash. Reconcile non-cash costs and taxes before inferring a cause.",

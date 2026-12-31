@@ -21,7 +21,8 @@ def active(symbol, name, deals=False):
         return entry[1], "Manual upload · Unverified"
     if deals:
         return pd.DataFrame(), ""
-    return issuer_history(symbol, name), "TCS issuer filings · Local archive"
+    history = issuer_history(symbol, name)
+    return history, "TCS issuer filings · Local archive" if not history.empty else ""
 
 
 def fmt(value, key, change=False):

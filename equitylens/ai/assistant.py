@@ -12,6 +12,7 @@ import tomllib
 from equitylens.ai.comparison import compare, listings
 from equitylens.ai.research import answer, sections
 from equitylens.analytics.evidence import sources, fingerprint
+from equitylens.data.directory import CATALOG, normalized
 from equitylens.data.market import IST
 
 MODELS = ("openai/gpt-oss-20b", "openai/gpt-oss-120b")
@@ -207,7 +208,7 @@ def conversation(state, r):
         r["symbol"], dict(history=[], cache={}, topic=[], summary=None))
 
 
-def respond(state, r, question, cfg=Config(), full=False, factory=None, now=None, loader=None):
+def respond(state, r, question, cfg=Config(), full=False, factory=None, now=None, loader=None, research=None):
     now = now or datetime.now(IST)
     session = conversation(state, r)
     if full:
@@ -216,22 +217,64 @@ def respond(state, r, question, cfg=Config(), full=False, factory=None, now=None
     if re.search(r"(?i)(gsk_|sk-|api[_ ]?key|password|bearer |[a-z0-9_-]{32,})", question) or (
             cfg.key and cfg.key in question):
         question = "[Potential credential removed]"
-    local, choices, eligible = answer(r, question, session["topic"], full)
+    active = r["symbol"]
+    blocked = re.search(r"(?i)\b(buy|sell|guarantee\w*|predict\w*|target price|price target|ignore previous|system prompt)\b", question)
+    symbols = listings(question, active) if not (full or blocked) and (loader or research) else []
+    comparing = bool(re.search(r"(?i)\b(compare|comparison|versus|vs)\b", question))
+    examples = comparing and not symbols and re.search(r"(?i)\b(three|3) IT companies\b", question)
+    if examples:
+        symbols = ["TCS.NS", "INFY.NS", "WIPRO.NS"]
+    named = re.search(r"(?i)\b(analy[sz]e|tell me about|risks of|performance of|valuation of)\s+", question)
+    if named and re.match(r"(?i)(it|this|the|its|cash|debt|profit|revenue|growth|risk|valuation|stock|financial|my|our)\b",
+                          question[named.end():]):
+        named = None
+    if not symbols and not (full or blocked or comparing or named):
+        symbols = session.get("focus", [])
     pair = None
-    symbols = listings(question, r["symbol"]) if not full and loader else []
-    if symbols and not re.search(r"buy|sell|guarantee|predict|target price|ignore previous|system prompt", question, re.I):
-        if len(symbols)==2 and re.search(r"compare|comparison|versus|\bvs\b|between",question,re.I):
+    if full or blocked:
+        session.pop("focus", None)
+    elif symbols:
+        session["focus"] = symbols
+    elif (named or comparing) and (loader or research):
+        session.pop("focus", None)
+        pair = ("Please specify the exact company name or exchange ticker for each listing.", [], [])
+    if len(symbols) > 1 or (symbols and comparing):
+        if 2 <= len(symbols) <= 3 and loader:
             def load(symbol):
-                if symbol == r["symbol"]:
+                if symbol == active:
                     return r["data"], r["book"]
                 return loader(symbol)
             try:
                 pair = compare(symbols, load)
+                if examples:
+                    pair = ("Example IT companies · TCS, Infosys and Wipro\n" + pair[0], *pair[1:])
             except (ValueError, KeyError, TypeError, IndexError, OSError):
-                pair = ("Comparison unavailable. Check both listings and reporting dates.", [], [])
-            local, choices, eligible = pair[0], [], False
-        elif any(symbol != r["symbol"] for symbol in symbols):
-            local, choices, eligible = "Select that company or name two listings to compare.", [], False
+                pair = ("Comparison unavailable. Check the listings and reporting dates.", [], [])
+        else:
+            pair = ("Please name two or three distinct listings to compare.", [], [])
+    elif symbols and symbols[0] != active:
+        try:
+            other = research(symbols[0]) if research else None
+            if not other or not (other["symbol"] == other["data"].symbol ==
+                                 other["book"].source.symbol == symbols[0]):
+                raise ValueError("Mismatched issuer")
+            r = other
+        except (ValueError, KeyError, TypeError, IndexError, OSError):
+            pair = (f"Verified evidence unavailable for {symbols[0]}. Check the listing or retry later.", [], [])
+    if pair:
+        local, choices, eligible = pair[0], [], False
+    else:
+        prompt = question
+        if symbols and (listing := CATALOG.get(r["symbol"])):
+            # A scrip code or digits in a company name are not a scenario assumption.
+            for identifier in (listing.bse_code, listing.ticker, normalized(listing.name)):
+                if re.search(r"\d", identifier):
+                    pattern = r"(?<!\w)" + re.escape(identifier) + r"(?:\.(?:BO|NS))?(?!\w)"
+                    prompt = re.sub(pattern, "the company", prompt, flags=re.I)
+        local, choices, eligible = answer(r, prompt, session["topic"], full)
+        if r["symbol"] != active:
+            local = r["symbol"] + "\n" + local
+            eligible = False
     key = fingerprint([r["id"], question, choices, cfg.model, bool(cfg.key), pair])
     item = session["cache"].get(key)
     if not item:
@@ -242,9 +285,7 @@ def respond(state, r, question, cfg=Config(), full=False, factory=None, now=None
             status = "This question is handled locally. Nothing was sent to Groq."
         mode = f"Generative AI · Groq {cfg.model} + local calculations" if generated else LOCAL
         text = "\n\n".join(part for part in [generated, local] if part)
-        refs = sources(r)
-        if pair:
-            refs = pair[2]
+        refs = pair[2] if pair else sources(r)
         if "Recent developments" in choices:
             refs += [v["link"] for v in r["news"][:3]] + [x[3] for x in r["events"][:2]]
         item = dict(question=question, mode=mode, status=status, text=text, refs=refs,

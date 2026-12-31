@@ -96,3 +96,42 @@ def test_switching_symbols_replaces_every_view(monkeypatch):
         assert f"₹{value + 1}.00" in html and f"{value}.00×" in html
         assert len(app.get("plotly_chart")) == 1
         prior = code
+
+
+def test_directory_resolution():
+    from equitylens.data.directory import CATALOG, lookup, preferred
+    assert len(CATALOG) > 4500
+    for term, symbol in [
+        ("tata consultancy services LTD.", "TCS.NS"), ("RIL", "RELIANCE.NS"),
+        ("500325", "RELIANCE.BO"), ("532540.BO", "TCS.BO"), ("infy.ns", "INFY.NS"),
+        ("20 Microns", "20MICRONS.NS"), ("Vishal Mega Mart", "VMM.NS"),
+        ("Hyundai Motor India", "HYUNDAI.NS"), ("LG Electronics India", "LGEINDIA.NS"),
+        ("IRFC", "IRFC.NS"), ("Bharat Electronics", "BEL.NS"), ("Bajaj Finance", "BAJFINANCE.NS"),
+        ("Nestlé India", "NESTLEIND.NS"), ("Trent", "TRENT.NS"), ("Dixon Technologies", "DIXON.NS"),
+        ("Adani Power", "ADANIPOWER.NS"),
+    ]:
+        assert preferred(lookup(term)[0]) == symbol
+    assert preferred(lookup("KEL")[0]) is None
+    assert "INFY.NS" in lookup("Infsoys")[1]
+    assert "RELIANCE.NS" in lookup("reliance indu")[1]
+    assert lookup("ZZZzzzqqq") == ([], [])
+
+
+def test_demo_query_resolution(monkeypatch):
+    monkeypatch.setenv("EQUITYLENS_DEMO_ONLY", "1")
+    # AppTest.select() only accepts menu items. Simulate the browser's free-text commit.
+    app = AppTest.from_string("""
+import streamlit as st
+from app import main, resolve_selection
+st.session_state.company = st.session_state["submitted"]
+resolve_selection()
+main()
+""", default_timeout=45)
+    for query, symbol in [("Reliance", "RELIANCE.NS"), ("500325", "RELIANCE.BO"), ("20MICRONS.NS", "20MICRONS.NS")]:
+        app.session_state["submitted"] = query
+        app.run()
+        assert not app.exception and app.session_state.active_symbol == symbol
+    app.session_state["submitted"] = "Zzzzzqqqq"
+    app.run()
+    assert app.warning and "No matching listing" in app.warning[0].value
+    assert "20MICRONS.NS" not in "".join(node.proto.body for node in app.get("html"))

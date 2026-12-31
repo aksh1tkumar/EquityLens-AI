@@ -2,7 +2,7 @@
 
 ## Public demonstration
 
-Use the offline interface only. A clean checkout with no local secrets starts locked. The lock disables provider requests, imports, company research, report generation and external AI. Visitors can select built-in company labels and read the methodology. A query parameter or a reversible demo toggle is insufficient for public access.
+Use the offline interface only. A clean checkout with no local secrets starts locked. The lock disables provider requests, imports, company research, report generation and external AI. Visitors can search the bundled Indian listing directory and read the methodology. A query parameter or a reversible demo toggle is insufficient for public access.
 
 After release approval, use [Streamlit Community Cloud](https://docs.streamlit.io/deploy/streamlit-community-cloud) on the free plan only. Stop if billing or a paid resource is required.
 
@@ -10,6 +10,8 @@ After release approval, use [Streamlit Community Cloud](https://docs.streamlit.i
 2. Select `app.py` at the repository root and Python 3.12 in [Advanced settings](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy). The runtime dependencies are pinned in `requirements.txt`. Let the platform supply its server binding. Local settings use loopback.
 3. Leave [Cloud secrets](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/secrets-management) empty. Never set `EQUITYLENS_DEMO_ONLY=0` on the host. If the host supports environment configuration, set `EQUITYLENS_DEMO_ONLY=1` to enforce the lock.
 4. Verify the offline notice, company selection and navigation in a fresh session. Confirm that the demo toggle, provider access, uploads, AI sharing and downloads are unavailable. Stop the app if any check fails.
+
+The directory uses [kjhq CC0 reference data](https://huggingface.co/datasets/kjhq/India-Stock-Symbols-and-Metadata), [Wikidata](https://www.wikidata.org/wiki/Wikidata:Licensing) and selected issuer identifiers. Its first line records the source dates. Listings may have changed and BSE codes are partial. Run `python -m equitylens.data.refresh_directory` locally and review the CSV changes before publishing a refresh. The deployed search needs no network access.
 
 ## Private local research
 

@@ -14,7 +14,10 @@
   max-width: 1900px;
 }
 [data-testid="stHeader"] {background:transparent; pointer-events:none; height:0}
-[data-testid="stHeader"] button {pointer-events:auto}
+/* Streamlit's transparent toolbar spans the first 60px, over the company input. */
+[data-testid="stToolbar"] {pointer-events:none!important}
+[data-testid="stHeader"] button,
+[data-testid="stToolbar"] :is(button,a,[role="button"]) {pointer-events:auto}
 [data-testid="stStatusWidget"], [data-testid="stToolbarActions"], [data-testid="stDecoration"],
 [data-testid="stAppDeployButton"], #MainMenu {display:none}
 [data-testid="stExpandSidebarButton"] {position:fixed; top:18px; left:10px; background:#101928}
@@ -288,7 +291,7 @@ button:focus-visible, summary:focus-visible {outline:2px solid #a89afc;outline-o
 }
 @media(max-width:760px){
   .st-key-topbar {flex-wrap:wrap!important;padding:8px 0}
-  .st-key-company {min-width:135px;max-width:calc(100vw - 217px)}
+  .st-key-company {min-width:135px;max-width:100%}
   .st-key-topbar [data-testid="stElementContainer"]:has(.status) {display:none}
   .st-key-topbar button {min-width:36px;padding:5px}
   .st-key-intelligence {padding:12px}

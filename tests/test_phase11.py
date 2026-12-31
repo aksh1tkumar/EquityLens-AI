@@ -20,6 +20,16 @@ from tests.test_intelligence import record
     ("compare TCS.BO vs INFY.NS",["TCS.BO","INFY.NS"]),
     ("Reliance Industries and TCS",["RELIANCE.NS","TCS.NS"]),
     ("Explain cash flow",[]),
+    ("What is the current ratio?", []),
+    ("Explain beta and total debt", []),
+    ("Analyse 500325.BO", ["RELIANCE.BO"]),
+    ("What is the estimated valuation of Asian Paints?", ["ASIANPAINT.NS"]),
+    ("Compare Reliance and Adani Enterprises", ["RELIANCE.NS", "ADANIENT.NS"]),
+    ("Compare Reliance Infrastructure and Reliance Power", ["RELINFRA.NS", "RPOWER.NS"]),
+    ("Explain Swiggy's profitability challenges.", ["SWIGGY.NS"]),
+    ("Analyse HDFC Bank's financial stability.", ["HDFCBANK.NS"]),
+    ("What are the major risks of Tata Technologies?", ["TATATECH.NS"]),
+    ("Explain the recent performance of Suzlon.", ["SUZLON.NS"]),
 ])
 def test_names(question,expected):
     assert listings(question,"TCS.NS")==expected
@@ -35,6 +45,29 @@ def test_aligned_comparison(record):
     assert "USD million" in item["comparison"][0]["INFY.NS"]
     assert len(item["refs"])==2 and "TEST.NS" not in str(item["refs"])
     assert not compare(["TCS.NS","INFY.NS"],lambda sym:load("TCS.NS"))[1]
+
+    triple = respond({}, record, "Compare the profitability of three IT companies", loader=load)
+    assert set(triple["comparison"][0]) == {"Annual measure", "TCS.NS", "INFY.NS", "WIPRO.NS"}
+    assert len(triple["refs"]) == 3
+
+
+def test_other_company_and_follow_up(record):
+    state = {}
+    def research(sym):
+        assert sym == "INFY.NS"
+        return record | dict(symbol=sym, id="other", company="Infosys",
+                             data=Snapshot(sym, NOW, INFO | {"symbol": sym}),
+                             book=replace(record["book"], source=replace(record["book"].source, symbol=sym)))
+    for q in ("Analyse Infosys", "Why?"):
+        result = respond(state, record, q, Config("mock"), research=research,
+                         factory=lambda **kw: pytest.fail("Unexpected external request"))
+        assert result["version"] == "other" and "INFY.NS" in result["text"]
+        assert result["refs"][0].startswith("INFY.NS") and result["mode"] == LOCAL
+    assert state["research_sessions"][record["symbol"]]["summary"] is None
+    missing = respond(state, record, "Tell me about Reliance Industries", research=lambda _: record)
+    assert "unavailable for RELIANCE.NS" in missing["text"] and not missing["refs"]
+    unknown = respond(state, record, "Analyse Zzzzfictional", research=research)
+    assert "exact company name" in unknown["text"] and not unknown["refs"]
 
 
 def test_scenarios_and_risk_order(record):
