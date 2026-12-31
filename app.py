@@ -66,14 +66,19 @@ def directory(demo):
 
 
 def select_company(demo, names):
+    # Keep the last resolved listing independent of the editable search field.
+    active = st.session_state.setdefault("active_symbol", "TCS.NS")
     with st.container(key="topbar", horizontal=True, vertical_alignment="center"):
         selected = st.selectbox(
             "Find an Indian company or symbol",
             list(names), format_func=lambda code: search_label(code, names), key="company",
             label_visibility="collapsed", icon=":material/search:",
-            placeholder="Search by company, .NS or .BO ticker", required=True,
+            placeholder="Search by company, .NS or .BO ticker", index=None,
+            filter_mode="contains",
             accept_new_options=not demo,
         )
+        if not selected:
+            selected = active
         status = "Offline demo" if demo else "NSE & BSE"
         st.html(f"""
             <div class="status">
@@ -91,7 +96,7 @@ def select_company(demo, names):
                 provider.search.clear(selected)
     if selected in names:
         return selected
-    if not selected or demo:
+    if demo:
         return None
     with st.spinner("Finding Indian listings…"):
         hits, issue = provider.search(selected)
@@ -202,6 +207,9 @@ def main():
         return
     if symbol is None:
         return
+    if symbol != st.session_state.active_symbol:
+        st.session_state.active_symbol = symbol
+        st.session_state.pop("report_buffers", None)
     content = st.empty()
     content.empty()
     data = None

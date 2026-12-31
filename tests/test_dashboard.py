@@ -43,7 +43,8 @@ def test_company_and_navigation_persist(monkeypatch):
     app.query_params["demo"] = "1"
     app.run()
     assert not app.exception
-    assert app.selectbox(key="company").value == "TCS.NS"
+    assert app.selectbox(key="company").value is None
+    assert app.session_state.active_symbol == "TCS.NS"
     app.selectbox(key="company").select("INFY.NS").run()
     for name, (icon, _) in reversed(ui.MODULES.items()):
         app.button(key=f"nav_{icon}").click().run()
@@ -52,6 +53,21 @@ def test_company_and_navigation_persist(monkeypatch):
         assert app.selectbox(key="company").value == "INFY.NS"
     assert not {"Generate PDF", "Export to Excel", "Export report"} & {b.label for b in app.button}
     assert len([b for b in app.button if b.label == "Research Reports"]) == 1
+
+
+def test_locked_company_search_and_clear(monkeypatch):
+    monkeypatch.setenv("EQUITYLENS_DEMO_ONLY", "1")
+    for method in ("featured", "search", "snapshot"):
+        monkeypatch.setattr(provider, method, lambda *_: pytest.fail("Demo contacted provider"))
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=45).run()
+    for symbol in ("RELIANCE.NS", "INFY.NS", "HDFCBANK.NS", "SWIGGY.NS", "TCS.NS"):
+        app.session_state["report_buffers"] = ("previous",)
+        app.selectbox(key="company").select(symbol).run()
+        assert not app.exception and app.session_state.active_symbol == symbol
+        assert "report_buffers" not in app.session_state
+        app.selectbox(key="company").select(None).run()
+        assert not app.exception and app.session_state.active_symbol == symbol
+        assert symbol in "".join(node.proto.body for node in app.get("html"))
 
 
 def test_switching_symbols_replaces_every_view(monkeypatch):
