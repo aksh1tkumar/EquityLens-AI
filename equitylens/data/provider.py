@@ -24,17 +24,55 @@ MISMATCH = "The listing, exchange or INR currency could not be verified. Data wi
 
 
 def request(fetch):
-    """Mask provider details and pause subsequent requests on a rate limit."""
+    """Handle temporary provider failures and rate limits."""
+    from time import sleep
+
     global _pause_until
+
     if monotonic() < _pause_until:
         return None, LIMIT
-    try:
-        return fetch(), ""
-    except Exception as exc:
-        if isinstance(exc, YFRateLimitError) or "429" in str(exc):
-            _pause_until = monotonic() + 120
-            return None, LIMIT
-        return None, OFFLINE
+
+    for attempt in range(2):
+        try:
+            return fetch(), ""
+
+        except Exception as exc:
+            error_type = type(exc).__name__
+            response = getattr(exc, "response", None)
+            status = getattr(response, "status_code", None)
+
+            logging.getLogger(__name__).warning(
+                "Yahoo Finance request failed: %s, HTTP %s",
+                error_type,
+                status,
+            )
+
+            if (
+                isinstance(exc, YFRateLimitError)
+                or status == 429
+                or "429" in str(exc)
+            ):
+                _pause_until = monotonic() + 120
+                return None, LIMIT
+
+            if status in (401, 403):
+                return None, (
+                    "Yahoo Finance denied access to this request."
+                )
+
+            transient = (
+                status in (500, 502, 503, 504)
+                or "timeout" in error_type.lower()
+                or "connection" in error_type.lower()
+            )
+
+            if transient and attempt == 0:
+                sleep(2)
+                continue
+
+            return None, OFFLINE
+
+    return None, OFFLINE
 
 
 @st.cache_data(ttl=6 * 3600, show_spinner=False, max_entries=2)
